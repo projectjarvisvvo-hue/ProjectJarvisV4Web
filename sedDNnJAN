@@ -1,0 +1,210 @@
+// ============================================================
+//  jarvis-data.js  v2
+//  Dual Supabase: personal site data + Jarvis memory
+// ============================================================
+ 
+// ---- PROJECT 1: Personal Site (todos, planner, assignments, calendar) ----
+const SITE_URL     = "https://eepmdhlyzlwnltlqyvsd.supabase.co";
+const SITE_KEY     = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImVlcG1kaGx5emx3bmx0bHF5dnNkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAzMDk1MTgsImV4cCI6MjA5NTg4NTUxOH0.vLCoUVQ0DQmGoR3__nbWzYCrpk8mUIrig0HIMSO-fVs";
+ 
+// ---- PROJECT 2: Jarvis Memory ----
+const JARVIS_URL   = "https://slssfhpcdovgsumabhfw.supabase.co";
+const JARVIS_KEY   = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNsc3NmaHBjZG92Z3N1bWFiaGZ3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk5ODY0MjcsImV4cCI6MjA5NTU2MjQyN30.6eMOzZCrjUus7odGCACzLshJJX9kcS3FScKRjIKUzJ8";
+ 
+const _supabase = window.supabase || (typeof supabase !== "undefined" ? supabase : null);
+ 
+// Two separate clients
+const db        = _supabase.createClient(SITE_URL, SITE_KEY);    // personal site
+const jarvisDb  = _supabase.createClient(JARVIS_URL, JARVIS_KEY); // jarvis memory
+ 
+// ============================================================
+//  TODOS  (personal site project)
+// ============================================================
+const JarvisTodos = {
+  async getAll() {
+    const { data, error } = await db.from("todos").select("*").order("created_at");
+    if (error) throw error;
+    return data;
+  },
+  async add(text) {
+    const { data, error } = await db.from("todos").insert([{ text, checked: false }]).select().single();
+    if (error) throw error;
+    return data;
+  },
+  async toggle(id, checked) {
+    const { error } = await db.from("todos").update({ checked }).eq("id", id);
+    if (error) throw error;
+  },
+  async remove(id) {
+    const { error } = await db.from("todos").delete().eq("id", id);
+    if (error) throw error;
+  }
+};
+ 
+// ============================================================
+//  ASSIGNMENTS  (personal site project)
+// ============================================================
+const JarvisAssignments = {
+  async getAll() {
+    const { data, error } = await db.from("assignments").select("*").order("due_date");
+    if (error) throw error;
+    return data;
+  },
+  async add({ assignment_name, class: cls, due_date }) {
+    const { data, error } = await db
+      .from("assignments")
+      .insert([{ assignment_name, class: cls, due_date, completed: false }])
+      .select().single();
+    if (error) throw error;
+    return data;
+  },
+  async toggle(id, completed) {
+    const { error } = await db.from("assignments").update({ completed }).eq("id", id);
+    if (error) throw error;
+  },
+  async remove(id) {
+    const { error } = await db.from("assignments").delete().eq("id", id);
+    if (error) throw error;
+  },
+  async getDueToday() {
+    const today = new Date().toISOString().split("T")[0];
+    const { data, error } = await db
+      .from("assignments").select("*")
+      .eq("due_date", today).eq("completed", false);
+    if (error) throw error;
+    return data;
+  }
+};
+ 
+// ============================================================
+//  PLANNER  (personal site project)
+// ============================================================
+const JarvisPlanner = {
+  async getDay(dateStr) {
+    const { data, error } = await db
+      .from("planner_activities").select("*")
+      .eq("activity_date", dateStr).order("time");
+    if (error) throw error;
+    return data;
+  },
+  async getToday() {
+    return this.getDay(new Date().toISOString().split("T")[0]);
+  },
+  async add({ activity_date, time, activity_name }) {
+    const { data, error } = await db
+      .from("planner_activities")
+      .insert([{ activity_date, time, activity_name }])
+      .select().single();
+    if (error) throw error;
+    return data;
+  },
+  async remove(id) {
+    const { error } = await db.from("planner_activities").delete().eq("id", id);
+    if (error) throw error;
+  }
+};
+ 
+// ============================================================
+//  CALENDAR  (personal site project)
+// ============================================================
+const JarvisCalendar = {
+  async getAll() {
+    const { data, error } = await db.from("calendar_events").select("*").order("start_date");
+    if (error) throw error;
+    return data;
+  },
+  async getToday() {
+    const today = new Date().toISOString().split("T")[0];
+    const { data, error } = await db.from("calendar_events").select("*").eq("start_date", today);
+    if (error) throw error;
+    return data;
+  },
+  async add({ title, start_date, category }) {
+    const { data, error } = await db
+      .from("calendar_events")
+      .insert([{ title, start_date, category: category || "Personal" }])
+      .select().single();
+    if (error) throw error;
+    return data;
+  },
+  async remove(id) {
+    const { error } = await db.from("calendar_events").delete().eq("id", id);
+    if (error) throw error;
+  }
+};
+ 
+// ============================================================
+//  JARVIS MEMORY  (Jarvis project)
+//  Stores full conversation history so Jarvis remembers
+//  everything across sessions.
+// ============================================================
+const JarvisMemory = {
+  // Load the last N messages to seed the conversation
+  async load(limit = 40) {
+    const { data, error } = await jarvisDb
+      .from("memory")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (error) throw error;
+    // Return in chronological order for the AI
+    return (data || []).reverse().map(r => ({ role: r.role, content: r.content }));
+  },
+ 
+  // Save a single message (call after every user + assistant turn)
+  async save(role, content) {
+    const { error } = await jarvisDb
+      .from("memory")
+      .insert([{ role, content }]);
+    if (error) console.error("Memory save error:", error);
+  },
+ 
+  // Save a user+assistant pair at once
+  async savePair(userMsg, assistantMsg) {
+    const { error } = await jarvisDb
+      .from("memory")
+      .insert([
+        { role: "user",      content: userMsg },
+        { role: "assistant", content: assistantMsg }
+      ]);
+    if (error) console.error("Memory save error:", error);
+  },
+ 
+  // Wipe all memory (use with caution)
+  async clear() {
+    const { error } = await jarvisDb.from("memory").delete().neq("id", 0);
+    if (error) throw error;
+  }
+};
+ 
+// ============================================================
+//  REALTIME  (personal site project)
+// ============================================================
+const JarvisRealtime = {
+  channels: [],
+  subscribe(onChange) {
+    const tables = ["todos", "assignments", "planner_activities", "calendar_events"];
+    tables.forEach(table => {
+      const ch = db
+        .channel(`realtime:${table}`)
+        .on("postgres_changes", { event: "*", schema: "public", table }, onChange)
+        .subscribe();
+      this.channels.push(ch);
+    });
+  },
+  unsubscribeAll() {
+    this.channels.forEach(ch => db.removeChannel(ch));
+    this.channels = [];
+  }
+};
+ 
+// Expose everything globally
+window.db                = db;
+window.jarvisDb          = jarvisDb;
+window.JarvisTodos       = JarvisTodos;
+window.JarvisAssignments = JarvisAssignments;
+window.JarvisPlanner     = JarvisPlanner;
+window.JarvisCalendar    = JarvisCalendar;
+window.JarvisMemory      = JarvisMemory;
+window.JarvisRealtime    = JarvisRealtime;
+ 
