@@ -12,6 +12,10 @@ conversation_history.extend(load_memory())
 def index():
     return send_from_directory("static", "index.html")
 
+@app.route("/test")
+def test():
+    return "JARVIS IS ALIVE"
+
 @app.route("/jarvis-data.js")
 def jarvis_data():
     return send_from_directory("static", "jarvis-data.js")
